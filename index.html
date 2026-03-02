@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>SignSense AI | Limited Phrase Mode</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;500;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Space Grotesk', sans-serif; background-color: #000; color: #fff; }
+        .glass { background: rgba(255, 0, 255, 0.05); backdrop-filter: blur(12px); border: 1px solid rgba(255, 0, 255, 0.2); }
+        .fuchsia-text { color: #ff00ff; }
+        .fuchsia-border { border-color: #ff00ff; }
+        .btn-active { background-color: #ff00ff; color: #000; box-shadow: 0 0 20px #ff00ff; }
+        .scrollbar-hide::-webkit-scrollbar { display: none; }
+    </style>
+</head>
+<body class="min-h-screen p-4 md:p-8 flex flex-col items-center">
+    
+    <div class="max-w-7xl w-full grid grid-cols-1 lg:grid-cols-12 gap-8">
+        
+        <div class="lg:col-span-8 space-y-6">
+            <header class="flex justify-between items-center">
+                <h1 class="text-4xl font-bold fuchsia-text italic uppercase tracking-tighter">SIGNSENSE AI</h1>
+                <button onclick="toggleCamera()" class="glass px-6 py-2 rounded-full fuchsia-text border-fuchsia-500/50 uppercase text-xs font-bold hover:bg-fuchsia-500/10 transition">Toggle Camera</button>
+            </header>
+
+            <div class="relative w-full aspect-video rounded-[2rem] overflow-hidden border fuchsia-border bg-[#050505]">
+                <video id="video" autoplay playsinline class="w-full h-full object-cover scale-x-[-1]"></video>
+                <canvas id="canvas" class="hidden"></canvas>
+                <div id="camera-off-msg" class="absolute inset-0 flex justify-center items-center fuchsia-text text-xl font-bold hidden uppercase">Feed Off</div>
+                <div class="absolute bottom-6 left-8">
+                    <div id="prediction" class="text-6xl font-bold text-white tracking-tighter drop-shadow-2xl">...</div>
+                </div>
+            </div>
+
+            <div class="glass p-6 rounded-[2rem] fuchsia-border">
+                <div id="sentence-display" class="text-3xl font-bold text-white min-h-[60px] flex items-center mb-6 italic">"..."</div>
+                <div class="grid grid-cols-3 gap-4">
+                    <button id="startBtn" onclick="toggleSentenceMode()" class="p-4 rounded-2xl border fuchsia-border fuchsia-text uppercase font-bold text-xs hover:bg-fuchsia-500/10 transition">Start Sentence</button>
+                    <button onclick="deleteLastWord()" class="p-4 rounded-2xl border border-white/20 text-white uppercase font-bold text-xs">Delete Last</button>
+                    <button id="saveBtn" onclick="saveSentence()" class="p-4 rounded-2xl border border-white/20 text-white/40 cursor-not-allowed uppercase font-bold text-xs transition" disabled>Save & Speak</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="lg:col-span-4 flex flex-col space-y-6">
+            <div class="glass rounded-[2rem] p-8 h-[650px] flex flex-col fuchsia-border">
+                <h2 class="text-xl font-bold fuchsia-text uppercase mb-8 tracking-widest text-center">Conversation Log</h2>
+                <div id="history-container" class="flex-grow overflow-y-auto space-y-4 scrollbar-hide">
+                    <p class="text-slate-800 text-sm italic text-center">Ready for demo.</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const video = document.getElementById('video');
+        const canvas = document.getElementById('canvas');
+        const predictionText = document.getElementById('prediction');
+        const sentenceDisplay = document.getElementById('sentence-display');
+        const historyContainer = document.getElementById('history-container');
+        const startBtn = document.getElementById('startBtn');
+        const saveBtn = document.getElementById('saveBtn');
+        const cameraOffMsg = document.getElementById('camera-off-msg');
+        
+        let lastDetected = "";
+        let currentSentence = [];
+        let isSentenceMode = false;
+        let isCameraOn = false;
+        let stream = null;
+        let mainInterval = null;
+
+        async function toggleCamera() {
+            if (isCameraOn) {
+                if (stream) stream.getTracks().forEach(track => track.stop());
+                video.srcObject = null;
+                clearInterval(mainInterval);
+                isCameraOn = false;
+                cameraOffMsg.classList.remove('hidden');
+                video.classList.add('hidden');
+                predictionText.innerText = "...";
+            } else {
+                try {
+                    stream = await navigator.mediaDevices.getUserMedia({ video: true });
+                    video.srcObject = stream;
+                    isCameraOn = true;
+                    cameraOffMsg.classList.add('hidden');
+                    video.classList.remove('hidden');
+                    mainInterval = setInterval(process, 800); 
+                } catch (e) { console.error("Webcam Error"); }
+            }
+        }
+
+        function toggleSentenceMode() {
+            isSentenceMode = !isSentenceMode;
+            if (isSentenceMode) {
+                currentSentence = [];
+                sentenceDisplay.innerText = '"..."';
+                startBtn.innerText = "Recording...";
+                startBtn.classList.add('btn-active');
+                saveBtn.disabled = false;
+                saveBtn.classList.replace('text-white/40', 'text-white');
+                saveBtn.classList.add('fuchsia-border');
+            } else {
+                saveSentence();
+            }
+        }
+
+        function deleteLastWord() {
+            currentSentence.pop();
+            sentenceDisplay.innerText = currentSentence.length ? `"${currentSentence.join(' ')}"` : '"..."';
+        }
+
+        function saveSentence() {
+            if (currentSentence.length > 0) {
+                const text = currentSentence.join(' ');
+                const msg = new SpeechSynthesisUtterance(text);
+                window.speechSynthesis.speak(msg);
+                
+                if (historyContainer.querySelector('p.italic')) historyContainer.innerHTML = '';
+                const item = document.createElement('div');
+                item.className = 'glass p-4 rounded-2xl border-l-4 fuchsia-border bg-white/5';
+                item.innerHTML = `<span class="text-white font-medium">${text}</span><br><span class="text-[9px] text-slate-600">${new Date().toLocaleTimeString()}</span>`;
+                historyContainer.prepend(item);
+            }
+            isSentenceMode = false;
+            startBtn.innerText = "Start Sentence";
+            startBtn.classList.remove('btn-active');
+            saveBtn.disabled = true;
+            saveBtn.classList.replace('text-white', 'text-white/40');
+            saveBtn.classList.remove('fuchsia-border');
+        }
+
+        async function process() {
+            if (!isCameraOn) return;
+            const ctx = canvas.getContext('2d');
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            if (canvas.width === 0) return;
+            ctx.drawImage(video, 0, 0);
+            
+            try {
+                const res = await fetch('http://localhost:5000/process_frame', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ image: canvas.toDataURL('image/jpeg', 0.4) })
+                });
+                const data = await res.json();
+                predictionText.innerText = data.prediction;
+
+                if (isSentenceMode && data.prediction !== "LISTENING..." && data.prediction !== lastDetected) {
+                    currentSentence.push(data.prediction);
+                    sentenceDisplay.innerText = `"${currentSentence.join(' ')}"`;
+                    lastDetected = data.prediction;
+                }
+            } catch (e) { }
+        }
+
+        toggleCamera();
+    </script>
+</body>
+</html>
